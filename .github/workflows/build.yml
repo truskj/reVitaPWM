@@ -7,8 +7,8 @@ on:
 env:
   # VitaSDK toolchain from Aug 2021 (reVita's last change was Jul 2021)
   VITASDK_TAG: master-linux-v2.68
-  # libk as it was in 2021 (newer 2026 commits exist)
-  LIBK_COMMIT: 0c82a51
+  # libk dev branch as it was in 2021 (Aug 2020); the next commit is from Oct 2026
+  LIBK_COMMIT: 5aa300c
   TAIHEN_VER: "0.11"
   # Also honoured by CMake 4 if it is ever picked up instead of 3.31
   CMAKE_POLICY_VERSION_MINIMUM: "3.5"
@@ -45,7 +45,7 @@ jobs:
           curl -fsSL "https://github.com/yifanlu/taiHEN/releases/download/v$TAIHEN_VER/taihen.tar.gz" | tar xz -C "$RUNNER_TEMP/taihen"
           cp -r "$RUNNER_TEMP/taihen/include" "$RUNNER_TEMP/taihen/lib" "$VITASDK/arm-vita-eabi/"
 
-      - name: Build and install libk (2016 version)
+      - name: Build and install libk (2021 version)
         run: |
           git clone https://github.com/DaveeFTW/libk "$RUNNER_TEMP/libk"
           git -C "$RUNNER_TEMP/libk" checkout "$LIBK_COMMIT"
