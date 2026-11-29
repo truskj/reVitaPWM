@@ -5,8 +5,11 @@ on:
   workflow_dispatch:
 
 env:
-  # GCC 14+ turned these old-C warnings into errors; ds34vita/reVita predate that
-  OLD_C_FLAGS: -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=declaration-missing-parameter-type
+  # VitaSDK toolchain from Aug 2021 (reVita's last change was Jul 2021)
+  VITASDK_TAG: master-linux-v2.68
+  # libk as it was in 2021 (newer 2026 commits exist)
+  LIBK_COMMIT: 0c82a51
+  TAIHEN_VER: "0.11"
 
 jobs:
   build:
@@ -14,34 +17,45 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install VitaSDK
+      - name: Install 2021 VitaSDK toolchain
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           echo "VITASDK=$HOME/vitasdk" >> "$GITHUB_ENV"
           echo "$HOME/vitasdk/bin" >> "$GITHUB_PATH"
-          export VITASDK=$HOME/vitasdk
-          export PATH=$VITASDK/bin:$PATH
-          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
-          cd "$RUNNER_TEMP/vdpm"
-          ./bootstrap-vitasdk.sh
-          ./install-all.sh
+          echo "Assets in $VITASDK_TAG:"
+          gh release view "$VITASDK_TAG" -R vitasdk/autobuilds --json assets -q '.assets[].name'
+          gh release download "$VITASDK_TAG" -R vitasdk/autobuilds -p '*linux*.tar.bz2' -D "$RUNNER_TEMP/sdk"
+          ls -la "$RUNNER_TEMP/sdk"
+          tar xjf "$RUNNER_TEMP"/sdk/*.tar.bz2 -C "$HOME"
+          ls "$HOME/vitasdk"
+          "$HOME/vitasdk/bin/arm-vita-eabi-gcc" --version
+
+      - name: Install taiHEN ${{ env.TAIHEN_VER }} stubs
+        run: |
+          mkdir -p "$RUNNER_TEMP/taihen"
+          curl -fsSL "https://github.com/yifanlu/taiHEN/releases/download/v$TAIHEN_VER/taihen.tar.gz" | tar xz -C "$RUNNER_TEMP/taihen"
+          cp -r "$RUNNER_TEMP/taihen/include" "$RUNNER_TEMP/taihen/lib" "$VITASDK/arm-vita-eabi/"
+
+      - name: Build and install libk (2016 version)
+        run: |
+          git clone https://github.com/DaveeFTW/libk "$RUNNER_TEMP/libk"
+          git -C "$RUNNER_TEMP/libk" checkout "$LIBK_COMMIT"
+          cmake -S "$RUNNER_TEMP/libk" -B "$RUNNER_TEMP/libk/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+            -DCMAKE_TOOLCHAIN_FILE="$VITASDK/share/vita.toolchain.cmake" \
+            -DCMAKE_INSTALL_PREFIX="$VITASDK/arm-vita-eabi"
+          cmake --build "$RUNNER_TEMP/libk/build"
+          cmake --install "$RUNNER_TEMP/libk/build"
 
       - name: Build and install ds34vita (needed by reVita)
         run: |
           git clone --depth 1 https://github.com/MERLev/ds34vita "$RUNNER_TEMP/ds34vita"
-          # Newer VitaSDK already wires this dependency and renames the target; drop the old line
-          sed -i '/add_dependencies(.*\.skprx/d' "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
-          sed -i "s/-std=gnu99/-std=gnu99 $OLD_C_FLAGS/" "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
-          grep -n "CMAKE_C_FLAGS" "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
           cmake -S "$RUNNER_TEMP/ds34vita" -B "$RUNNER_TEMP/ds34vita/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build "$RUNNER_TEMP/ds34vita/build"
           cmake --install "$RUNNER_TEMP/ds34vita/build"
 
-      - name: Build reVita with SDK fixes only (no analog turbo)
+      - name: Build plain reVita (no changes)
         run: |
-          sed -i '/add_dependencies(.*\.skprx/d' reVita/CMakeLists.txt
-          sed -i "s/-std=gnu99/-std=gnu99 $OLD_C_FLAGS/" reVita/CMakeLists.txt
-          grep -n "CMAKE_C_FLAGS" reVita/CMakeLists.txt
-          git apply 0002-*.patch
           cmake -S reVita -B build-plain -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build build-plain
 
