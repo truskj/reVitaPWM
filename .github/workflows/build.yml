@@ -24,6 +24,8 @@ jobs:
       - name: Build and install ds34vita (needed by reVita)
         run: |
           git clone --depth 1 https://github.com/MERLev/ds34vita "$RUNNER_TEMP/ds34vita"
+          # Newer VitaSDK already wires this dependency and renames the target; drop the old line
+          sed -i '/add_dependencies(.*\.skprx/d' "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
           cmake -S "$RUNNER_TEMP/ds34vita" -B "$RUNNER_TEMP/ds34vita/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build "$RUNNER_TEMP/ds34vita/build"
           cmake --install "$RUNNER_TEMP/ds34vita/build"
@@ -38,6 +40,7 @@ jobs:
 
       - name: Build reVita kernel plugin
         run: |
+          sed -i '/add_dependencies(.*\.skprx/d' reVita/CMakeLists.txt
           cmake -S reVita -B reVita/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build reVita/build
 
