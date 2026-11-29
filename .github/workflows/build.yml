@@ -1,0 +1,47 @@
+name: Build reVita
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install VitaSDK
+        run: |
+          echo "VITASDK=$HOME/vitasdk" >> "$GITHUB_ENV"
+          echo "$HOME/vitasdk/bin" >> "$GITHUB_PATH"
+          export VITASDK=$HOME/vitasdk
+          export PATH=$VITASDK/bin:$PATH
+          git clone --depth 1 https://github.com/vitasdk/vdpm "$RUNNER_TEMP/vdpm"
+          cd "$RUNNER_TEMP/vdpm"
+          ./bootstrap-vitasdk.sh
+          ./install-all.sh
+
+      - name: Build and install ds34vita (needed by reVita)
+        run: |
+          git clone --depth 1 https://github.com/MERLev/ds34vita "$RUNNER_TEMP/ds34vita"
+          cmake -S "$RUNNER_TEMP/ds34vita" -B "$RUNNER_TEMP/ds34vita/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build "$RUNNER_TEMP/ds34vita/build"
+          cmake --install "$RUNNER_TEMP/ds34vita/build"
+
+      - name: Apply patches in the repo root
+        run: |
+          for p in *.patch; do
+            [ -e "$p" ] || continue
+            echo "Applying $p"
+            git apply "$p"
+          done
+
+      - name: Build reVita kernel plugin
+        run: |
+          cmake -S reVita -B reVita/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build reVita/build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reVita-skprx
+          path: reVita/build/reVita.skprx
