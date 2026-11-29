@@ -10,6 +10,8 @@ env:
   # libk as it was in 2021 (newer 2026 commits exist)
   LIBK_COMMIT: 0c82a51
   TAIHEN_VER: "0.11"
+  # Also honoured by CMake 4 if it is ever picked up instead of 3.31
+  CMAKE_POLICY_VERSION_MINIMUM: "3.5"
 
 jobs:
   build:
@@ -17,12 +19,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Use CMake 3.31 (CMake 4 rejects the 2021 toolchain file)
+        run: |
+          pipx install cmake==3.31.6
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - name: Install 2021 VitaSDK toolchain
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "VITASDK=$HOME/vitasdk" >> "$GITHUB_ENV"
           echo "$HOME/vitasdk/bin" >> "$GITHUB_PATH"
+          cmake --version
           echo "Assets in $VITASDK_TAG:"
           gh release view "$VITASDK_TAG" -R vitasdk/autobuilds --json assets -q '.assets[].name'
           gh release download "$VITASDK_TAG" -R vitasdk/autobuilds -p '*linux*.tar.bz2' -D "$RUNNER_TEMP/sdk"
