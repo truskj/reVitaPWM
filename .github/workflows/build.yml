@@ -4,6 +4,10 @@ on:
   push:
   workflow_dispatch:
 
+env:
+  # GCC 14+ turned these old-C warnings into errors; ds34vita/reVita predate that
+  OLD_C_FLAGS: -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,8 +30,10 @@ jobs:
           git clone --depth 1 https://github.com/MERLev/ds34vita "$RUNNER_TEMP/ds34vita"
           # Newer VitaSDK already wires this dependency and renames the target; drop the old line
           sed -i '/add_dependencies(.*\.skprx/d' "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
+          sed -i "s/-std=gnu99/-std=gnu99 $OLD_C_FLAGS/" "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
+          grep -n "CMAKE_C_FLAGS" "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
           cmake -S "$RUNNER_TEMP/ds34vita" -B "$RUNNER_TEMP/ds34vita/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-          cmake --build "$RUNNER_TEMP/ds34vita/build"
+          cmake --build "$RUNNER_TEMP/ds34vita/build" --verbose
           cmake --install "$RUNNER_TEMP/ds34vita/build"
 
       - name: Apply patches in the repo root
@@ -41,8 +47,10 @@ jobs:
       - name: Build reVita kernel plugin
         run: |
           sed -i '/add_dependencies(.*\.skprx/d' reVita/CMakeLists.txt
+          sed -i "s/-std=gnu99/-std=gnu99 $OLD_C_FLAGS/" reVita/CMakeLists.txt
+          grep -n "CMAKE_C_FLAGS" reVita/CMakeLists.txt
           cmake -S reVita -B reVita/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-          cmake --build reVita/build
+          cmake --build reVita/build --verbose
 
       - uses: actions/upload-artifact@v4
         with:
