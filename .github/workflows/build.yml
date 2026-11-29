@@ -33,26 +33,30 @@ jobs:
           sed -i "s/-std=gnu99/-std=gnu99 $OLD_C_FLAGS/" "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
           grep -n "CMAKE_C_FLAGS" "$RUNNER_TEMP/ds34vita/CMakeLists.txt"
           cmake -S "$RUNNER_TEMP/ds34vita" -B "$RUNNER_TEMP/ds34vita/build" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-          cmake --build "$RUNNER_TEMP/ds34vita/build" --verbose
+          cmake --build "$RUNNER_TEMP/ds34vita/build"
           cmake --install "$RUNNER_TEMP/ds34vita/build"
 
-      - name: Apply patches in the repo root
-        run: |
-          for p in *.patch; do
-            [ -e "$p" ] || continue
-            echo "Applying $p"
-            git apply "$p"
-          done
-
-      - name: Build reVita kernel plugin
+      - name: Build reVita with SDK fixes only (no analog turbo)
         run: |
           sed -i '/add_dependencies(.*\.skprx/d' reVita/CMakeLists.txt
           sed -i "s/-std=gnu99/-std=gnu99 $OLD_C_FLAGS/" reVita/CMakeLists.txt
           grep -n "CMAKE_C_FLAGS" reVita/CMakeLists.txt
-          cmake -S reVita -B reVita/build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-          cmake --build reVita/build --verbose
+          git apply 0002-*.patch
+          cmake -S reVita -B build-plain -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build-plain
+
+      - name: Build reVita with analog turbo
+        run: |
+          git apply 0001-*.patch
+          cmake -S reVita -B build-turbo -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake --build build-turbo
 
       - uses: actions/upload-artifact@v4
         with:
-          name: reVita-skprx
-          path: reVita/build/reVita.skprx
+          name: reVita-plain
+          path: build-plain/reVita.skprx
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reVita-turbo
+          path: build-turbo/reVita.skprx
