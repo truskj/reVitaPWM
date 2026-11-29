@@ -6,7 +6,7 @@ on:
 
 env:
   # GCC 14+ turned these old-C warnings into errors; ds34vita/reVita predate that
-  OLD_C_FLAGS: -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int
+  OLD_C_FLAGS: -Wno-error=int-conversion -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=implicit-int -Wno-error=return-mismatch -Wno-error=declaration-missing-parameter-type
 
 jobs:
   build:
