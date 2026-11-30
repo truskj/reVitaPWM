@@ -1,0 +1,248 @@
+From fa19e629ad001d303ba0b11db583eaaf3343e238 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 28 Nov 2026 19:57:28 +0800
+Subject: [PATCH] Add analog turbo mode: press rate follows stick/gyro
+ intensity
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0161PjBK5DJvUGnhFLkv9CCM
+---
+ reVita/src/fio/profile.c         | 41 ++++++++++++++++++
+ reVita/src/fio/profile.h         |  5 +++
+ reVita/src/gui/menu/menu-remap.c |  3 +-
+ reVita/src/gui/menu/menu-turbo.c |  9 +++-
+ reVita/src/remap.c               | 71 +++++++++++++++++++++++++++++---
+ reVita/src/remap.h               |  4 +-
+ 6 files changed, 124 insertions(+), 9 deletions(-)
+
+diff --git a/reVita/src/fio/profile.c b/reVita/src/fio/profile.c
+index a3398d7..07e121c 100755
+--- a/reVita/src/fio/profile.c
++++ b/reVita/src/fio/profile.c
+@@ -261,6 +261,11 @@ void profile_resetTurbo(){
+ 	profile_resetEntryById(PR_TU_SLOW);
+ 	profile_resetEntryById(PR_TU_MEDIUM);
+ 	profile_resetEntryById(PR_TU_FAST);
++	profile_resetEntryById(PR_TU_ANALOG_MIN_RATE);
++	profile_resetEntryById(PR_TU_ANALOG_MAX_RATE);
++	profile_resetEntryById(PR_TU_ANALOG_FULL);
++	profile_resetEntryById(PR_TU_ANALOG_TAP);
++	profile_resetEntryById(PR_TU_ANALOG_BIAS);
+ }
+ void profile_resetAnalog(){
+ 	profile_resetEntryById(PR_AN_LEFT_DEADZONE);
+@@ -668,6 +673,42 @@ void setDefProfile(){
+ 		.min.u = 16,
+ 		.max.u = 5000,
+ 		.key = "TurboFast"});
++	// Analog turbo: tap rate follows trigger intensity
++	setPE((ProfileEntry){
++		.id = PR_TU_ANALOG_MIN_RATE,	// taps per second just past the deadzone
++		.type = TYPE_UINT32,
++		.def.u = 2,
++		.min.u = 1,
++		.max.u = 30,
++		.key = "TurboAnalogMinRate"});
++	setPE((ProfileEntry){
++		.id = PR_TU_ANALOG_MAX_RATE,	// taps per second just before full hold
++		.type = TYPE_UINT32,
++		.def.u = 12,
++		.min.u = 1,
++		.max.u = 30,
++		.key = "TurboAnalogMaxRate"});
++	setPE((ProfileEntry){
++		.id = PR_TU_ANALOG_FULL,	// % of stick travel at which button is held constantly
++		.type = TYPE_UINT32,
++		.def.u = 90,
++		.min.u = 10,
++		.max.u = 100,
++		.key = "TurboAnalogFullHold"});
++	setPE((ProfileEntry){
++		.id = PR_TU_ANALOG_TAP,	// ms each tap holds the button (long enough for the game to see it)
++		.type = TYPE_UINT32,
++		.def.u = 34,
++		.min.u = 5,
++		.max.u = 250,
++		.key = "TurboAnalogTapLength"});
++	setPE((ProfileEntry){
++		.id = PR_TU_ANALOG_BIAS,	// Rate curve: 0 = Low (slow rise early), 1 = None (linear), 2 = High (fast rise early)
++		.type = TYPE_UINT32,
++		.def.u = 1,
++		.min.u = 0,
++		.max.u = 2,
++		.key = "TurboAnalogBias"});
+ 
+ 	// Analog
+ 	setPE((ProfileEntry){
+diff --git a/reVita/src/fio/profile.h b/reVita/src/fio/profile.h
+index b8c7190..a0549f1 100644
+--- a/reVita/src/fio/profile.h
++++ b/reVita/src/fio/profile.h
+@@ -13,6 +13,11 @@ enum PROF_ID{
+ 	PR_TU_SLOW = 0,
+ 	PR_TU_MEDIUM,
+ 	PR_TU_FAST,
++	PR_TU_ANALOG_MIN_RATE,
++	PR_TU_ANALOG_MAX_RATE,
++	PR_TU_ANALOG_FULL,
++	PR_TU_ANALOG_TAP,
++	PR_TU_ANALOG_BIAS,
+ 	PR_AN_LEFT_DEADZONE,
+ 	PR_AN_LEFT_DEADZONE_X,
+ 	PR_AN_LEFT_DEADZONE_Y,
+diff --git a/reVita/src/gui/menu/menu-remap.c b/reVita/src/gui/menu/menu-remap.c
+index 5b5beda..94a5d56 100644
+--- a/reVita/src/gui/menu/menu-remap.c
++++ b/reVita/src/gui/menu/menu-remap.c
+@@ -144,7 +144,7 @@ void onButton_remap(uint32_t btn){
+ 		case SCE_CTRL_R1:
+ 			if (gui_getEntry()->dataUint != NEW_RULE_IDX){
+ 				profile.remaps[gui_getEntry()->dataUint].turbo =
+-					(profile.remaps[gui_getEntry()->dataUint].turbo + 1) % 4;
++					(profile.remaps[gui_getEntry()->dataUint].turbo + 1) % TURBO_MODE_NUM;
+ 				gui_menu->onBuild(gui_menu);
+ 			}
+ 			break;
+@@ -307,6 +307,7 @@ void onDraw_remap(uint menuY){
+ 				case TURBO_SLOW: 	rendererv_drawString(UI_WIDTH - 4*CHA_W, y, "$K"); break;
+ 				case TURBO_MEDIUM: 	rendererv_drawString(UI_WIDTH - 4*CHA_W, y, "$M"); break;
+ 				case TURBO_FAST: 	rendererv_drawString(UI_WIDTH - 4*CHA_W, y, "$N"); break;
++				case TURBO_ANALOG: 	rendererv_drawString(UI_WIDTH - 4*CHA_W, y, "$Y"); break;
+ 			}
+ 			if (rr->sticky)
+ 				rendererv_drawString(UI_WIDTH - 6*CHA_W, y, "$m");
+diff --git a/reVita/src/gui/menu/menu-turbo.c b/reVita/src/gui/menu/menu-turbo.c
+index f3dd0a8..3f95c45 100644
+--- a/reVita/src/gui/menu/menu-turbo.c
++++ b/reVita/src/gui/menu/menu-turbo.c
+@@ -12,10 +12,17 @@ void onButton_turbo(uint32_t btn){
+ 	}
+ }
+ 
++static char* STR_ANALOG_BIAS[] = {"Low", "None", "High"};
++
+ static struct MenuEntry menu_turbo_entries[] = {
+ 	(MenuEntry){.name = "Slow", 	.icn = ICON_TURBO_SLOW,  	.dataPE = &profile.entries[PR_TU_SLOW]},
+ 	(MenuEntry){.name = "Medium", 	.icn = ICON_TURBO_MED,  	.dataPE = &profile.entries[PR_TU_MEDIUM]},
+-	(MenuEntry){.name = "Fast", 	.icn = ICON_TURBO_FAST,  	.dataPE = &profile.entries[PR_TU_FAST]}};
++	(MenuEntry){.name = "Fast", 	.icn = ICON_TURBO_FAST,  	.dataPE = &profile.entries[PR_TU_FAST]},
++	(MenuEntry){.name = "Analog min taps/s", 	.icn = ICON_WHEEL,  	.dataPE = &profile.entries[PR_TU_ANALOG_MIN_RATE]},
++	(MenuEntry){.name = "Analog max taps/s", 	.icn = ICON_WHEEL,  	.dataPE = &profile.entries[PR_TU_ANALOG_MAX_RATE]},
++	(MenuEntry){.name = "Analog full hold %", 	.icn = ICON_WHEEL,  	.dataPE = &profile.entries[PR_TU_ANALOG_FULL]},
++	(MenuEntry){.name = "Analog tap ms", 		.icn = ICON_WHEEL,  	.dataPE = &profile.entries[PR_TU_ANALOG_TAP]},
++	(MenuEntry){.name = "Analog bias", 		.icn = ICON_WHEEL,  	.dataPE = &profile.entries[PR_TU_ANALOG_BIAS], .dataPEStr = STR_ANALOG_BIAS}};
+ static struct Menu menu_turbo = (Menu){
+ 	.id = MENU_TURBO_ID, 
+ 	.parent = MENU_MAIN_PROFILE_ID,
+diff --git a/reVita/src/remap.c b/reVita/src/remap.c
+index 48fd6f9..cbcd7d0 100755
+--- a/reVita/src/remap.c
++++ b/reVita/src/remap.c
+@@ -244,10 +244,67 @@ void showRemapActionPopup(ProfileEntry* pe){
+ 	}
+ }
+ 
++// Deadzone (0-127) of the analog trigger of a rule, 0 for non-analog triggers
++static int getTriggerDeadzone(struct RemapRule* rr){
++	bool horizontal = rr->trigger.action == REMAP_ANALOG_LEFT || rr->trigger.action == REMAP_ANALOG_RIGHT;
++	switch (rr->trigger.type){
++		case REMAP_TYPE_LEFT_ANALOG:
++			return profile.entries[horizontal ? PR_AN_LEFT_DEADZONE_X : PR_AN_LEFT_DEADZONE_Y].v.u;
++		case REMAP_TYPE_RIGHT_ANALOG:
++			return profile.entries[horizontal ? PR_AN_RIGHT_DEADZONE_X : PR_AN_RIGHT_DEADZONE_Y].v.u;
++		default: return 0;
++	}
++}
++
++// Analog turbo: tap rate follows trigger intensity.
++//   just past deadzone -> "min taps/s"
++//   rising to          -> "max taps/s" at the "full hold" threshold
++//     bias None: linear, Low: stays near min longer, High: climbs quickly early
++//   beyond threshold   -> button simply held
++// Each tap holds the button for "tap ms". The release between taps is kept at
++// least as long as a tap, so the game still sees separate presses; a max rate
++// higher than that allows is capped rather than turning into a hold.
++static bool isAnalogTurboTickActive(RuleData* rd){
++	int dz = getTriggerDeadzone(rd->rr);
++	int full = 127 * profile.entries[PR_TU_ANALOG_FULL].v.u / 100;
++	int range = full - dz;
++	int val = (int)rd->stickposval - dz;
++
++	if (range <= 0 || val >= range) return true;	// Full hold
++	if (val < 0) val = 0;
++
++	SceInt64 minRate = profile.entries[PR_TU_ANALOG_MIN_RATE].v.u;
++	SceInt64 maxRate = profile.entries[PR_TU_ANALOG_MAX_RATE].v.u;
++	SceInt64 tap     = (SceInt64)profile.entries[PR_TU_ANALOG_TAP].v.u * 1000;	// us
++
++	// Position between deadzone and threshold, 0..1000, shaped by bias
++	SceInt64 t = 1000LL * val / range;
++	switch (profile.entries[PR_TU_ANALOG_BIAS].v.u){
++		case 0: t = t * t / 1000; break;						// Low
++		case 2: t = 1000 - (1000 - t) * (1000 - t) / 1000; break;	// High
++		default: break;									// None
++	}
++
++	// Rate in taps per 1000 s, to keep precision with integer math
++	SceInt64 rateMilli = minRate * 1000 + (maxRate - minRate) * t;
++	if (rateMilli < 1) rateMilli = 1;
++	SceInt64 period = 1000000000LL / rateMilli;	// us per tap cycle
++	if (period < 2 * tap)
++		period = 2 * tap;
++
++	// Cycles restart from the current time, so changing the stick mid-cycle
++	// doesn't make the phase jump around
++	SceInt64 now = ksceKernelGetSystemTimeWide();
++	if (now - *rd->tickPressed >= period)
++		*rd->tickPressed = now;
++	return (now - *rd->tickPressed) < tap;
++}
++
+ bool isTurboTickActive(RuleData* rd){
+ 	int delay = 1000;
+ 	switch (rd->rr->turbo){
+-		case TURBO_DISABLED: break;
++		case TURBO_ANALOG: return isAnalogTurboTickActive(rd);
++		case TURBO_DISABLED: default: break;
+ 		case TURBO_SLOW: 	delay *= profile.entries[PR_TU_SLOW].v.u; break;
+ 		case TURBO_MEDIUM: 	delay *= profile.entries[PR_TU_MEDIUM].v.u; break;
+ 		case TURBO_FAST: 	delay *= profile.entries[PR_TU_FAST].v.u; break;
+@@ -265,13 +322,15 @@ void addEmu(RuleData* rd) {
+ 			if (rd->rr->sticky && !rd->isSticky) break;
+ 			btn_add(&rd->btnsEmu, emu->param.btn);
+ 			break;
+-		case REMAP_TYPE_LEFT_ANALOG_DIGITAL: 
+-		case REMAP_TYPE_RIGHT_ANALOG_DIGITAL: 
+-			rd->stickposval = 127;
+-		case REMAP_TYPE_RIGHT_ANALOG: 
+-		case REMAP_TYPE_LEFT_ANALOG: 
++		case REMAP_TYPE_LEFT_ANALOG_DIGITAL:
++		case REMAP_TYPE_RIGHT_ANALOG_DIGITAL:
++		case REMAP_TYPE_RIGHT_ANALOG:
++		case REMAP_TYPE_LEFT_ANALOG:
++			// Turbo check must see the real intensity, before digital emu forces it to max
+ 			if (rd->rr->turbo > 0 && !isTurboTickActive(rd)) break;
+ 			if (rd->rr->sticky && !rd->isSticky) break;
++			if (emu->type == REMAP_TYPE_LEFT_ANALOG_DIGITAL || emu->type == REMAP_TYPE_RIGHT_ANALOG_DIGITAL)
++				rd->stickposval = 127;
+ 			;EmulatedStick* stick = (emu->type == REMAP_TYPE_LEFT_ANALOG || emu->type == REMAP_TYPE_LEFT_ANALOG_DIGITAL) ?
+ 				&rd->analogLeftEmu : &rd->analogRightEmu;
+ 			switch (emu->action){
+diff --git a/reVita/src/remap.h b/reVita/src/remap.h
+index d74c565..245d3dc 100755
+--- a/reVita/src/remap.h
++++ b/reVita/src/remap.h
+@@ -78,7 +78,9 @@ enum TURBO_MODE{
+     TURBO_DISABLED = 0,
+     TURBO_SLOW,
+     TURBO_MEDIUM,
+-    TURBO_FAST
++    TURBO_FAST,
++    TURBO_ANALOG,   // Press rate follows trigger intensity (analog stick / gyro)
++    TURBO_MODE_NUM
+ };
+ 
+ typedef struct TouchPoint{
+-- 
+2.43.0
+
