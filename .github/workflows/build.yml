@@ -69,7 +69,7 @@ jobs:
 
       - name: Build reVita with analog turbo
         run: |
-          git apply 0001-*.patch
+          git apply analog-turbo.patch
           cmake -S reVita -B build-turbo -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           cmake --build build-turbo
 
